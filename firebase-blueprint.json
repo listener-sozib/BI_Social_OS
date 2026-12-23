@@ -1,0 +1,337 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile scoped to the account owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "workspaceName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin", "editor", "creator", "analyst", "viewer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Workspace member record for role-based access and team management.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["owner", "admin", "editor", "creator", "analyst", "viewer"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "invited", "suspended"] },
+        "permissions": { "type": "array" },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "lastActive": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "email", "role", "status", "permissions", "createdAt", "updatedAt"]
+    },
+    "Channel": {
+      "title": "Channel",
+      "description": "Connected social media channel account.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platform": { "type": "string", "enum": ["instagram", "x", "linkedin", "youtube", "tiktok", "threads", "facebook", "pinterest", "discord", "telegram", "bluesky"] },
+        "handle": { "type": "string", "maxLength": 100 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["connected", "paused", "needs_auth"] },
+        "followers": { "type": "number" },
+        "engagementRate": { "type": "number" },
+        "reach30d": { "type": "number" },
+        "postingCadence": { "type": "string", "maxLength": 80 },
+        "autoPublish": { "type": "boolean" },
+        "autoReply": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "platform", "handle", "displayName", "status", "followers", "engagementRate", "reach30d", "autoPublish", "autoReply", "createdAt", "updatedAt"]
+    },
+    "StyleProfile": {
+      "title": "StyleProfile",
+      "description": "AI-learned brand voice and content style guide.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "tone": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 1200 },
+        "hookPatterns": { "type": "array" },
+        "ctaStyle": { "type": "string", "maxLength": 400 },
+        "vocabularyRules": { "type": "array" },
+        "bannedPhrases": { "type": "array" },
+        "emojiPolicy": { "type": "string", "maxLength": 160 },
+        "sentenceRhythm": { "type": "string", "maxLength": 200 },
+        "sampleCount": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "tone", "summary", "hookPatterns", "ctaStyle", "isActive", "createdAt", "updatedAt"]
+    },
+    "Survey": {
+      "title": "Survey",
+      "description": "Audience engagement survey or interactive poll.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "question": { "type": "string", "maxLength": 400 },
+        "channel": { "type": "string", "maxLength": 40 },
+        "goal": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "draft", "closed"] },
+        "options": { "type": "array" },
+        "totalResponses": { "type": "number" },
+        "aiInsight": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "question", "channel", "status", "options", "totalResponses", "createdAt", "updatedAt"]
+    },
+    "AnalyticsReport": {
+      "title": "AnalyticsReport",
+      "description": "AI-generated strategy report combining analytics and survey results.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "timeframe": { "type": "string", "maxLength": 40 },
+        "executiveSummary": { "type": "string", "maxLength": 2000 },
+        "recommendations": { "type": "array" },
+        "contentIdeas": { "type": "array" },
+        "topRatioInsight": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "executiveSummary", "recommendations", "contentIdeas", "createdAt", "updatedAt"]
+    },
+    "ContentItem": {
+      "title": "ContentItem",
+      "description": "Social media post, draft, scheduled item, or published content record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "caption": { "type": "string", "maxLength": 3000 },
+        "channels": { "type": "array" },
+        "format": { "type": "string", "enum": ["graphic", "motion", "carousel", "reel", "thread", "voiceover"] },
+        "aspectRatio": { "type": "string", "enum": ["1:1", "4:5", "4:3", "9:16", "16:9"] },
+        "resolution": { "type": "string", "enum": ["HD 1080p", "2K QHD", "4K UHD"] },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published", "failed"] },
+        "scheduledFor": { "type": "string", "maxLength": 60 },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "styleProfileId": { "type": "string", "maxLength": 128 },
+        "voiceoverScript": { "type": "string", "maxLength": 2000 },
+        "views": { "type": "number" },
+        "likes": { "type": "number" },
+        "comments": { "type": "number" },
+        "shares": { "type": "number" },
+        "saves": { "type": "number" },
+        "clicks": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "caption", "channels", "format", "status", "createdAt", "updatedAt"]
+    },
+    "StudioTemplate": {
+      "title": "StudioTemplate",
+      "description": "Reusable graphic and motion template importable into the Studio.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "aspectRatio": { "type": "string", "enum": ["1:1", "4:5", "4:3", "9:16", "16:9"] },
+        "motionPreset": { "type": "string", "enum": ["kinetic_slide", "fade_scale", "parallax_pan", "type_reveal", "minimal_zoom"] },
+        "headline": { "type": "string", "maxLength": 160 },
+        "subheadline": { "type": "string", "maxLength": 240 },
+        "ctaText": { "type": "string", "maxLength": 60 },
+        "backgroundHex": { "type": "string", "maxLength": 20 },
+        "accentHex": { "type": "string", "maxLength": 20 },
+        "textHex": { "type": "string", "maxLength": 20 },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "durationSec": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "aspectRatio", "motionPreset", "headline", "backgroundHex", "accentHex", "textHex", "createdAt", "updatedAt"]
+    },
+    "ReplyPattern": {
+      "title": "ReplyPattern",
+      "description": "Required reply structure, tone, and guardrail rules for inbox automation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "triggerKeywords": { "type": "array" },
+        "structure": { "type": "string", "maxLength": 600 },
+        "tone": { "type": "string", "maxLength": 120 },
+        "maxChars": { "type": "number" },
+        "signature": { "type": "string", "maxLength": 120 },
+        "autoSend": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "structure", "tone", "autoSend", "enabled", "createdAt", "updatedAt"]
+    },
+    "InboxItem": {
+      "title": "InboxItem",
+      "description": "Incoming comment or direct message across connected channels.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["comment", "dm", "mention"] },
+        "author": { "type": "string", "maxLength": 120 },
+        "handle": { "type": "string", "maxLength": 100 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "postTitle": { "type": "string", "maxLength": 160 },
+        "sentiment": { "type": "string", "enum": ["positive", "neutral", "question", "urgent"] },
+        "status": { "type": "string", "enum": ["needs_reply", "drafted", "replied"] },
+        "draftReply": { "type": "string", "maxLength": 1500 },
+        "matchedPatternName": { "type": "string", "maxLength": 120 },
+        "repliedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "channel", "type", "author", "handle", "message", "sentiment", "status", "createdAt", "updatedAt"]
+    },
+    "WebhookConfig": {
+      "title": "WebhookConfig",
+      "description": "Inbound or outbound webhook configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+        "url": { "type": "string", "maxLength": 500 },
+        "events": { "type": "array" },
+        "enabled": { "type": "boolean" },
+        "lastStatus": { "type": "string", "maxLength": 80 },
+        "lastTriggeredAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "direction", "url", "events", "enabled", "createdAt", "updatedAt"]
+    },
+    "McpServer": {
+      "title": "McpServer",
+      "description": "Connected Model Context Protocol (MCP) server configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "endpoint": { "type": "string", "maxLength": 500 },
+        "transport": { "type": "string", "enum": ["sse", "streamable_http", "stdio_bridge"] },
+        "tools": { "type": "array" },
+        "status": { "type": "string", "enum": ["connected", "pending", "error", "disabled"] },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "endpoint", "transport", "tools", "status", "enabled", "createdAt", "updatedAt"]
+    },
+    "ApiKeyRecord": {
+      "title": "ApiKeyRecord",
+      "description": "Metadata for inbound/outbound automation API keys (never stores raw secret values).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "maxLength": 120 },
+        "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+        "provider": { "type": "string", "maxLength": 80 },
+        "prefix": { "type": "string", "maxLength": 40 },
+        "keyHash": { "type": "string", "maxLength": 128 },
+        "scopes": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "lastUsedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "label", "direction", "provider", "prefix", "scopes", "status", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Workspace preferences and one-time initialization flag.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "seedCompleted": { "type": "boolean" },
+        "autoPilotEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "seedCompleted", "autoPilotEnabled", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile documents."
+    },
+    "/teamMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Workspace team members and RBAC permissions."
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/Channel" },
+      "description": "Connected social media channels."
+    },
+    "/styleProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/StyleProfile" },
+      "description": "Learned brand voice and style guides."
+    },
+    "/surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/Survey" },
+      "description": "Audience engagement surveys and polls."
+    },
+    "/analyticsReports/{reportId}": {
+      "schema": { "$ref": "#/entities/AnalyticsReport" },
+      "description": "AI-generated strategy reports."
+    },
+    "/contentItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ContentItem" },
+      "description": "Content drafts, schedules, and published posts."
+    },
+    "/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/StudioTemplate" },
+      "description": "Reusable and imported Studio templates."
+    },
+    "/replyPatterns/{patternId}": {
+      "schema": { "$ref": "#/entities/ReplyPattern" },
+      "description": "Automated inbox reply patterns."
+    },
+    "/inboxItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InboxItem" },
+      "description": "Social comments, DMs, and mentions."
+    },
+    "/webhooks/{webhookId}": {
+      "schema": { "$ref": "#/entities/WebhookConfig" },
+      "description": "Inbound and outbound webhook endpoints."
+    },
+    "/mcpServers/{serverId}": {
+      "schema": { "$ref": "#/entities/McpServer" },
+      "description": "Connected MCP server integrations."
+    },
+    "/apiKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/ApiKeyRecord" },
+      "description": "Metadata for inbound/outbound automation API keys."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Workspace metadata and initialization flags."
+    }
+  }
+}

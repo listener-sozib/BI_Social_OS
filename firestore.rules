@@ -1,0 +1,454 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'kkaoperations@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwnerData(data) {
+      return isSignedIn() && data.ownerId == request.auth.uid;
+    }
+
+    function hasValidStr(data, key, maxLen) {
+      return data[key] is string && data[key].size() <= maxLen;
+    }
+
+    function hasOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function hasOptNum(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function hasBoundedList(data, key, maxSize) {
+      return data[key] is list && data[key].size() <= maxSize;
+    }
+
+    function isValidTimestampsCreate(data) {
+      return data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    function isValidTimestampsUpdate(data) {
+      return data.createdAt == existing().createdAt && data.updatedAt == request.time;
+    }
+
+    function isValidOwnedBase(data) {
+      return isVerified()
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId);
+    }
+
+    // Admin registry (read-only for self/admin; manage in Firebase Console)
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Connectivity test document (safe non-sensitive read)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // User Profiles (PII isolated strictly to owner or admin)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'workspaceName', 'role', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && hasValidStr(data, 'email', 200)
+        && hasValidStr(data, 'displayName', 120)
+        && hasOptStr(data, 'photoURL', 500)
+        && hasOptStr(data, 'workspaceName', 120)
+        && data.role in ['owner', 'admin', 'editor', 'creator', 'analyst', 'viewer'];
+    }
+
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && isValidTimestampsCreate(incoming())
+        && (incoming().role == 'owner' || isAdmin());
+      allow update: if isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && isValidTimestampsUpdate(incoming())
+        && (
+          isAdmin() ||
+          (request.auth.uid == userId
+            && incoming().uid == existing().uid
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'workspaceName', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Workspaces
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'seedCompleted', 'autoPilotEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'seedCompleted', 'autoPilotEnabled', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'name', 120)
+        && data.seedCompleted is bool
+        && data.autoPilotEnabled is bool;
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isVerified() && isValidId(workspaceId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidWorkspace(incoming()) && isValidId(workspaceId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidWorkspace(incoming()) && isValidId(workspaceId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'seedCompleted', 'autoPilotEnabled', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(workspaceId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Team Members
+    function isValidTeamMember(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'email', 'role', 'status', 'permissions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'email', 'role', 'department', 'status', 'permissions', 'avatarUrl', 'lastActive', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'name', 120)
+        && hasValidStr(data, 'email', 200)
+        && data.role in ['owner', 'admin', 'editor', 'creator', 'analyst', 'viewer']
+        && hasOptStr(data, 'department', 80)
+        && data.status in ['active', 'invited', 'suspended']
+        && hasBoundedList(data, 'permissions', 12)
+        && hasOptStr(data, 'avatarUrl', 500)
+        && hasOptStr(data, 'lastActive', 60);
+    }
+
+    match /teamMembers/{memberId} {
+      allow get: if isVerified() && isValidId(memberId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidTeamMember(incoming()) && isValidId(memberId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidTeamMember(incoming()) && isValidId(memberId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'department', 'status', 'permissions', 'avatarUrl', 'lastActive', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(memberId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Channels
+    function isValidChannel(data) {
+      return data.keys().hasAll(['ownerId', 'platform', 'handle', 'displayName', 'status', 'followers', 'engagementRate', 'reach30d', 'autoPublish', 'autoReply', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'platform', 'handle', 'displayName', 'status', 'followers', 'engagementRate', 'reach30d', 'postingCadence', 'autoPublish', 'autoReply', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && data.platform in ['instagram', 'x', 'linkedin', 'youtube', 'tiktok', 'threads', 'facebook', 'pinterest', 'discord', 'telegram', 'bluesky']
+        && hasValidStr(data, 'handle', 100)
+        && hasValidStr(data, 'displayName', 120)
+        && data.status in ['connected', 'paused', 'needs_auth']
+        && data.followers is number && data.followers >= 0
+        && data.engagementRate is number && data.engagementRate >= 0
+        && data.reach30d is number && data.reach30d >= 0
+        && hasOptStr(data, 'postingCadence', 80)
+        && data.autoPublish is bool
+        && data.autoReply is bool;
+    }
+
+    match /channels/{channelId} {
+      allow get: if isVerified() && isValidId(channelId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidChannel(incoming()) && isValidId(channelId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidChannel(incoming()) && isValidId(channelId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'status', 'followers', 'engagementRate', 'reach30d', 'postingCadence', 'autoPublish', 'autoReply', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(channelId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Style Profiles
+    function isValidStyleProfile(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'tone', 'summary', 'hookPatterns', 'ctaStyle', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'tone', 'summary', 'hookPatterns', 'ctaStyle', 'vocabularyRules', 'bannedPhrases', 'emojiPolicy', 'sentenceRhythm', 'sampleCount', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'name', 120)
+        && hasValidStr(data, 'tone', 200)
+        && hasValidStr(data, 'summary', 1200)
+        && hasBoundedList(data, 'hookPatterns', 15)
+        && hasValidStr(data, 'ctaStyle', 400)
+        && (!( 'vocabularyRules' in data) || hasBoundedList(data, 'vocabularyRules', 20))
+        && (!( 'bannedPhrases' in data) || hasBoundedList(data, 'bannedPhrases', 20))
+        && hasOptStr(data, 'emojiPolicy', 160)
+        && hasOptStr(data, 'sentenceRhythm', 200)
+        && hasOptNum(data, 'sampleCount')
+        && data.isActive is bool;
+    }
+
+    match /styleProfiles/{profileId} {
+      allow get: if isVerified() && isValidId(profileId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidStyleProfile(incoming()) && isValidId(profileId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidStyleProfile(incoming()) && isValidId(profileId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tone', 'summary', 'hookPatterns', 'ctaStyle', 'vocabularyRules', 'bannedPhrases', 'emojiPolicy', 'sentenceRhythm', 'sampleCount', 'isActive', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(profileId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Surveys
+    function isValidSurvey(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'question', 'channel', 'status', 'options', 'totalResponses', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'question', 'channel', 'goal', 'status', 'options', 'totalResponses', 'aiInsight', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'title', 160)
+        && hasValidStr(data, 'question', 400)
+        && hasValidStr(data, 'channel', 40)
+        && hasOptStr(data, 'goal', 120)
+        && data.status in ['active', 'draft', 'closed']
+        && hasBoundedList(data, 'options', 10)
+        && data.totalResponses is number && data.totalResponses >= 0
+        && hasOptStr(data, 'aiInsight', 1000);
+    }
+
+    match /surveys/{surveyId} {
+      allow get: if isVerified() && isValidId(surveyId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidSurvey(incoming()) && isValidId(surveyId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidSurvey(incoming()) && isValidId(surveyId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'question', 'channel', 'goal', 'status', 'options', 'totalResponses', 'aiInsight', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(surveyId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Analytics Reports
+    function isValidAnalyticsReport(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'executiveSummary', 'recommendations', 'contentIdeas', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'timeframe', 'executiveSummary', 'recommendations', 'contentIdeas', 'topRatioInsight', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'title', 160)
+        && hasOptStr(data, 'timeframe', 40)
+        && hasValidStr(data, 'executiveSummary', 2000)
+        && hasBoundedList(data, 'recommendations', 12)
+        && hasBoundedList(data, 'contentIdeas', 12)
+        && hasOptStr(data, 'topRatioInsight', 400);
+    }
+
+    match /analyticsReports/{reportId} {
+      allow get: if isVerified() && isValidId(reportId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidAnalyticsReport(incoming()) && isValidId(reportId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidAnalyticsReport(incoming()) && isValidId(reportId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'timeframe', 'executiveSummary', 'recommendations', 'contentIdeas', 'topRatioInsight', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(reportId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Content Items
+    function isValidContentItem(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'caption', 'channels', 'format', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'caption', 'channels', 'format', 'aspectRatio', 'resolution', 'status', 'scheduledFor', 'imageUrl', 'templateId', 'styleProfileId', 'voiceoverScript', 'views', 'likes', 'comments', 'shares', 'saves', 'clicks', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'title', 160)
+        && hasValidStr(data, 'caption', 3000)
+        && hasBoundedList(data, 'channels', 12)
+        && data.format in ['graphic', 'motion', 'carousel', 'reel', 'thread', 'voiceover']
+        && (!( 'aspectRatio' in data) || data.aspectRatio in ['1:1', '4:5', '4:3', '9:16', '16:9'])
+        && (!( 'resolution' in data) || data.resolution in ['HD 1080p', '2K QHD', '4K UHD'])
+        && data.status in ['draft', 'scheduled', 'published', 'failed']
+        && hasOptStr(data, 'scheduledFor', 60)
+        && hasOptStr(data, 'imageUrl', 600)
+        && hasOptStr(data, 'templateId', 128)
+        && hasOptStr(data, 'styleProfileId', 128)
+        && hasOptStr(data, 'voiceoverScript', 2000)
+        && hasOptNum(data, 'views')
+        && hasOptNum(data, 'likes')
+        && hasOptNum(data, 'comments')
+        && hasOptNum(data, 'shares')
+        && hasOptNum(data, 'saves')
+        && hasOptNum(data, 'clicks');
+    }
+
+    match /contentItems/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidContentItem(incoming()) && isValidId(itemId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidContentItem(incoming()) && isValidId(itemId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'channels', 'format', 'aspectRatio', 'resolution', 'status', 'scheduledFor', 'imageUrl', 'templateId', 'styleProfileId', 'voiceoverScript', 'views', 'likes', 'comments', 'shares', 'saves', 'clicks', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(itemId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Studio Templates
+    function isValidTemplate(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'aspectRatio', 'motionPreset', 'headline', 'backgroundHex', 'accentHex', 'textHex', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'category', 'aspectRatio', 'motionPreset', 'headline', 'subheadline', 'ctaText', 'backgroundHex', 'accentHex', 'textHex', 'imageUrl', 'durationSec', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'name', 120)
+        && hasValidStr(data, 'category', 60)
+        && data.aspectRatio in ['1:1', '4:5', '4:3', '9:16', '16:9']
+        && data.motionPreset in ['kinetic_slide', 'fade_scale', 'parallax_pan', 'type_reveal', 'minimal_zoom']
+        && hasValidStr(data, 'headline', 160)
+        && hasOptStr(data, 'subheadline', 240)
+        && hasOptStr(data, 'ctaText', 60)
+        && hasValidStr(data, 'backgroundHex', 20)
+        && hasValidStr(data, 'accentHex', 20)
+        && hasValidStr(data, 'textHex', 20)
+        && hasOptStr(data, 'imageUrl', 600)
+        && hasOptNum(data, 'durationSec');
+    }
+
+    match /templates/{templateId} {
+      allow get: if isVerified() && isValidId(templateId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidTemplate(incoming()) && isValidId(templateId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidTemplate(incoming()) && isValidId(templateId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'aspectRatio', 'motionPreset', 'headline', 'subheadline', 'ctaText', 'backgroundHex', 'accentHex', 'textHex', 'imageUrl', 'durationSec', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(templateId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Reply Patterns
+    function isValidReplyPattern(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'structure', 'tone', 'autoSend', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'triggerKeywords', 'structure', 'tone', 'maxChars', 'signature', 'autoSend', 'enabled', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'name', 120)
+        && (!( 'triggerKeywords' in data) || hasBoundedList(data, 'triggerKeywords', 20))
+        && hasValidStr(data, 'structure', 600)
+        && hasValidStr(data, 'tone', 120)
+        && hasOptNum(data, 'maxChars')
+        && hasOptStr(data, 'signature', 120)
+        && data.autoSend is bool
+        && data.enabled is bool;
+    }
+
+    match /replyPatterns/{patternId} {
+      allow get: if isVerified() && isValidId(patternId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidReplyPattern(incoming()) && isValidId(patternId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidReplyPattern(incoming()) && isValidId(patternId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'triggerKeywords', 'structure', 'tone', 'maxChars', 'signature', 'autoSend', 'enabled', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(patternId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Inbox Items
+    function isValidInboxItem(data) {
+      return data.keys().hasAll(['ownerId', 'channel', 'type', 'author', 'handle', 'message', 'sentiment', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'channel', 'type', 'author', 'handle', 'message', 'postTitle', 'sentiment', 'status', 'draftReply', 'matchedPatternName', 'repliedAt', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'channel', 40)
+        && data.type in ['comment', 'dm', 'mention']
+        && hasValidStr(data, 'author', 120)
+        && hasValidStr(data, 'handle', 100)
+        && hasValidStr(data, 'message', 1500)
+        && hasOptStr(data, 'postTitle', 160)
+        && data.sentiment in ['positive', 'neutral', 'question', 'urgent']
+        && data.status in ['needs_reply', 'drafted', 'replied']
+        && hasOptStr(data, 'draftReply', 1500)
+        && hasOptStr(data, 'matchedPatternName', 120)
+        && hasOptStr(data, 'repliedAt', 60);
+    }
+
+    match /inboxItems/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidInboxItem(incoming()) && isValidId(itemId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidInboxItem(incoming()) && isValidId(itemId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['sentiment', 'status', 'draftReply', 'matchedPatternName', 'repliedAt', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(itemId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // Webhooks
+    function isValidWebhook(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'direction', 'url', 'events', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'direction', 'url', 'events', 'enabled', 'lastStatus', 'lastTriggeredAt', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'name', 120)
+        && data.direction in ['inbound', 'outbound']
+        && hasValidStr(data, 'url', 500)
+        && hasBoundedList(data, 'events', 15)
+        && data.enabled is bool
+        && hasOptStr(data, 'lastStatus', 80)
+        && hasOptStr(data, 'lastTriggeredAt', 60);
+    }
+
+    match /webhooks/{webhookId} {
+      allow get: if isVerified() && isValidId(webhookId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidWebhook(incoming()) && isValidId(webhookId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidWebhook(incoming()) && isValidId(webhookId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'url', 'events', 'enabled', 'lastStatus', 'lastTriggeredAt', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(webhookId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // MCP Servers
+    function isValidMcpServer(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'endpoint', 'transport', 'tools', 'status', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'endpoint', 'transport', 'tools', 'status', 'enabled', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'name', 120)
+        && hasValidStr(data, 'endpoint', 500)
+        && data.transport in ['sse', 'streamable_http', 'stdio_bridge']
+        && hasBoundedList(data, 'tools', 25)
+        && data.status in ['connected', 'pending', 'error', 'disabled']
+        && data.enabled is bool;
+    }
+
+    match /mcpServers/{serverId} {
+      allow get: if isVerified() && isValidId(serverId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidMcpServer(incoming()) && isValidId(serverId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidMcpServer(incoming()) && isValidId(serverId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'endpoint', 'transport', 'tools', 'status', 'enabled', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(serverId) && (isOwnerData(existing()) || isAdmin());
+    }
+
+    // API Keys (Metadata only — raw secrets are never stored in Firestore)
+    function isValidApiKey(data) {
+      return data.keys().hasAll(['ownerId', 'label', 'direction', 'provider', 'prefix', 'scopes', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'label', 'direction', 'provider', 'prefix', 'keyHash', 'scopes', 'status', 'lastUsedAt', 'createdAt', 'updatedAt'])
+        && isValidOwnedBase(data)
+        && hasValidStr(data, 'label', 120)
+        && data.direction in ['inbound', 'outbound']
+        && hasValidStr(data, 'provider', 80)
+        && hasValidStr(data, 'prefix', 40)
+        && hasOptStr(data, 'keyHash', 128)
+        && hasBoundedList(data, 'scopes', 15)
+        && data.status in ['active', 'revoked']
+        && hasOptStr(data, 'lastUsedAt', 60);
+    }
+
+    match /apiKeys/{keyId} {
+      allow get: if isVerified() && isValidId(keyId) && (isOwnerData(existing()) || isAdmin());
+      allow list: if isVerified() && (isOwnerData(existing()) || isAdmin());
+      allow create: if isValidApiKey(incoming()) && isValidId(keyId) && isValidTimestampsCreate(incoming());
+      allow update: if isValidApiKey(incoming()) && isValidId(keyId) && isValidTimestampsUpdate(incoming())
+        && (isAdmin() || (isOwnerData(existing()) && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'scopes', 'status', 'lastUsedAt', 'updatedAt'])));
+      allow delete: if isVerified() && isValidId(keyId) && (isOwnerData(existing()) || isAdmin());
+    }
+  }
+}

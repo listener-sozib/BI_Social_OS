@@ -1,0 +1,121 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --surface-canvas: #F5F5F7;
+    --surface-card: #FFFFFF;
+    --surface-subtle: #F0F0F3;
+    --border-hairline: rgba(0, 0, 0, 0.08);
+    --text-primary: #1D1D1F;
+    --text-secondary: #6E6E73;
+    --accent-primary: #0071E3;
+  }
+
+  .dark {
+    --surface-canvas: #0D0D0F;
+    --surface-card: #161618;
+    --surface-subtle: #1F1F23;
+    --border-hairline: rgba(255, 255, 255, 0.09);
+    --text-primary: #F5F5F7;
+    --text-secondary: #98989D;
+    --accent-primary: #0A84FF;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Smooth Apple-inspired glass utilities */
+.glass-surface {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.dark .glass-surface {
+  background: rgba(22, 22, 24, 0.78);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+/* Subtle custom scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .pb-sheet-safe {
+    padding-bottom: max(1.25rem, calc(1rem + env(safe-area-inset-bottom)));
+  }
+}
+
+/* Motion template preview animations */
+@keyframes cadenceSlideUp {
+  0% { opacity: 0; transform: translateY(22px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes cadenceFadeScale {
+  0% { opacity: 0; transform: scale(0.94); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes cadenceParallaxPan {
+  0% { transform: scale(1.08) translateX(-2%); }
+  50% { transform: scale(1.12) translateX(2%); }
+  100% { transform: scale(1.08) translateX(-2%); }
+}
+
+@keyframes cadenceMinimalZoom {
+  0% { transform: scale(1); }
+  100% { transform: scale(1.06); }
+}
+
+.anim-kinetic-slide {
+  animation: cadenceSlideUp 0.75s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-fade-scale {
+  animation: cadenceFadeScale 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-parallax-pan {
+  animation: cadenceParallaxPan 9s ease-in-out infinite;
+}
+
+.anim-minimal-zoom {
+  animation: cadenceMinimalZoom 6s ease-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-kinetic-slide,
+  .anim-fade-scale,
+  .anim-parallax-pan,
+  .anim-minimal-zoom {
+    animation: none !important;
+  }
+}
